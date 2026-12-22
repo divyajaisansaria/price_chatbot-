@@ -11,12 +11,13 @@
 | Layer | Technology Used | Why It's Used |
 | :--- | :--- | :--- |
 | **Frontend & UI** | **Next.js 16 (App Router) + React + TypeScript + Tailwind CSS** | Renders a fast, mobile-first chat screen (`100dvh`) with strong type safety. |
-| **Icons** | **Lucide React** | Clean, lightweight icons for camera, mic, sheet, and actions. |
+| **Icons** | **Lucide React** | Clean, lightweight icons for camera, mic, speaker, sheet, and actions. |
 | **AI & Vision** | **Google Gemini (`@google/genai`)** | Understands English, Hindi, Hinglish, and scrap photos (`gemini-2.5-flash` with automatic fallback to `gemini-3.5-flash-lite`). |
+| **Deterministic FAQ Router** | **Custom Regex + Multi-Intent Engine (`src/lib/faq.ts`)** | Answers 14 common seller FAQ categories (payment, pickup, transport, documents, etc.) with **zero LLM API calls**. |
 | **Price Knowledge Base** | **Local CSV (`70` items)** | Holds material names, Hindi/Hinglish aliases, grades, conditions, units (`kg`/`piece`), and INR price bands. |
 | **Lead Storage** | **Google Sheets Webhook + Local CSV backup** | Saves seller leads persistently to Google Sheets in production (and `dataset/seller_leads.csv` locally). |
-| **Chat History** | **Browser `localStorage`** | Saves non-empty conversations on the user's device without requiring login. |
-| **Testing** | **Node.js Built-in Test Runner (`node --test`)** | Verifies pricing, multi-turn memory, guardrails, and API validation with zero extra test dependencies. |
+| **Chat History** | **Browser `localStorage`** | Saves non-empty conversations and pinned estimates on the user's device without requiring login. |
+| **Testing** | **Node.js Built-in Test Runner (`node --test`)** | Verifies pricing, multi-turn memory, FAQ routing, guardrails, and API validation with zero extra dependencies. |
 
 ---
 
@@ -24,17 +25,18 @@
 
 ```text
 Mobile Chat UI (ChatAssistant.tsx)
-  ├── ChatSidebar.tsx        --> Saves non-empty chats in localStorage
+  ├── ChatSidebar.tsx        --> Saves non-empty chats & pinned items in localStorage
   ├── PriceSheetModal.tsx    --> Opens /api/prices (JSON, HTML highlighted view, or CSV)
   ├── EstimateBasketModal.tsx--> Combines multiple added items & downloads .txt summary
   └── LeadCaptureModal.tsx   --> Sends consented seller leads to POST /api/leads
         │
         ├── POST /api/chat
         │     ├── Check rate limit (rateLimit.ts)
-        │     ├── Check input guardrails (guardrails.ts)
-        │     ├── Load & compact 70-item CSV (prices.ts) + FAQ (faq.ts)
+        │     ├── Auto-detect Hindi/Hinglish + check input guardrails (guardrails.ts)
+        │     ├── Check 14-category deterministic FAQ router (faq.ts) -> 0 LLM calls
+        │     ├── Load & compact 70-item CSV (prices.ts)
         │     ├── Call Gemini (9s timeout, 2.5-flash -> 3.5-flash-lite)
-        │     ├── Audit output prices & promises (guardrails.ts)
+        │     ├── Audit output prices, tags & promises (guardrails.ts)
         │     └── If AI unavailable/audit fails -> buildFallbackResponse() (CSV + FAQ)
         │
         ├── GET /api/prices
@@ -45,31 +47,33 @@ Mobile Chat UI (ChatAssistant.tsx)
 ```
 
 ### Key Files
-* [src/components/ChatAssistant.tsx](src/components/ChatAssistant.tsx) — Main mobile-first chat screen, voice input, photo upload, quote cards, and sticky combined estimate bar.
+* [src/components/ChatAssistant.tsx](src/components/ChatAssistant.tsx) — Main mobile-first chat screen, live voice input (`SpeechRecognition`), voice output (`speechSynthesis`), photo upload, quote cards, action-aware follow-up pills, and sticky combined estimate bar.
 * [src/components/ChatSidebar.tsx](src/components/ChatSidebar.tsx) — Slide-in chat history drawer with search, New Chat, and delete.
 * [src/components/EstimateBasketModal.tsx](src/components/EstimateBasketModal.tsx) — Multi-material basket modal to view combined totals and download a `.txt` summary.
 * [src/components/PriceSheetModal.tsx](src/components/PriceSheetModal.tsx) — Searchable 70-item price sheet drawer with **Open Sheet in New Tab** and **CSV** links.
 * [src/components/LeadCaptureModal.tsx](src/components/LeadCaptureModal.tsx) — Seller lead form with auto-prefill and required privacy consent.
-* [src/app/api/chat/route.ts](src/app/api/chat/route.ts) — Chat endpoint with multi-turn memory, structured JSON output, timeout handling, and local CSV fallback.
+* [src/app/api/chat/route.ts](src/app/api/chat/route.ts) — Chat endpoint with Hindi/Hinglish auto-detection, deterministic FAQ routing, multi-turn memory, structured JSON output, timeout handling, and local CSV fallback.
 * [src/app/api/prices/route.ts](src/app/api/prices/route.ts) — Serves JSON, CSV, and highlighted HTML table views.
 * [src/app/api/leads/route.ts](src/app/api/leads/route.ts) — Validates and saves seller inquiries.
-* [src/lib/prices.ts](src/lib/prices.ts) — CSV parser, compact prompt serializer, quantity extractor, and deterministic value calculator.
-* [src/lib/guardrails.ts](src/lib/guardrails.ts) — Input & output safety guardrails.
+* [src/lib/prices.ts](src/lib/prices.ts) — CSV parser, compact prompt serializer, quantity extractor (tons, kg, grams, pieces), and deterministic value calculator.
+* [src/lib/faq.ts](src/lib/faq.ts) — 14-category deterministic FAQ router (English, Hindi, Hinglish, typo tolerance, multi-intent, context awareness) + 4-step listing guide.
+* [src/lib/guardrails.ts](src/lib/guardrails.ts) — Input & output safety guardrails + Hindi/Hinglish language detector.
 * [src/lib/rateLimit.ts](src/lib/rateLimit.ts) — In-memory IP rate limiter.
-* [src/lib/faq.ts](src/lib/faq.ts) — 4-step marketplace listing guide and FAQ rules.
 
 ---
 
 ## 3. Core Functionalities
 
 1. **Identify Scrap & Ask Smart Follow-Ups:** Matches local trade terms (like *gatta*, *raddi*, *loha*, *panni*) and asks clarifying questions (e.g., dry & baled vs. loose vs. wet) before quoting a narrow rate.
-2. **Action-Aware Tap-to-Select Pills:** Fixed choices send immediately, while open-ended prompts (like entering quantity or location) prefill and focus the text box so sellers don't have to type from scratch.
-3. **English & Hindi / Hinglish Support:** Switching between `EN` and `हिन्दी` translates the UI and keeps bot replies strictly in the chosen language (supporting both Devanagari Hindi and Romanized Hinglish).
-4. **Photo & Voice Input:** Sellers can snap/upload a scrap photo (client-resized to max `1024px`) for identification with confirmation, or dictate queries via microphone (`en-IN` / `hi-IN`).
-5. **Scrap Value Calculator & Multi-Material Estimation:** Calculates item totals (e.g., `100 kg` × `₹14–₹18/kg` = `₹1,400–₹1,800`). Sellers can tap **Add to Estimate / लिस्ट में जोड़ें** on multiple items, view the combined total, and download a `.txt` summary.
-6. **CSV Source Verification Link:** Every estimate card includes a **Verify in CSV sheet** link that opens the full sample sheet in a new tab and highlights the exact source row.
-7. **Automatic Seamless Fallback:** If Gemini is down, timed out (`>9s`), or rate-limited, the backend answers directly from the 70-item CSV and FAQ without breaking the user experience.
-8. **Lead Capture & Marketing Conversion:** Tapping **I'm interested in selling** opens the lead form automatically prefilled with the seller's material(s) and quantity.
+2. **Action-Aware Quick Replies:** Follow-up pills visually distinguish direct answers (`send`), editable inputs (`prefill` — focuses the text box for quantity/item), photo upload (`photo`), and lead capture (`lead`).
+3. **Automatic Hindi / Hinglish Detection:** Detects Devanagari Hindi and Romanized Hinglish automatically (even if `EN` is selected) and responds in Hindi/Hinglish.
+4. **Deterministic FAQ Router (Zero LLM Cost):** Instantly answers 14 common seller FAQ categories (`PAYMENT`, `PICKUP`, `MINIMUM_QUANTITY`, `TRANSPORTATION`, `PRICE_NEGOTIATION`, `PRICE_VALIDITY`, `MATERIAL_QUALITY`, `MIXED_MATERIALS`, `WEIGHT_VERIFICATION`, `BUYER_CONNECTION`, `REQUIRED_DOCUMENTS`, `ESTIMATE_VS_FINAL`, `GREETING`, `HELP`) with typo tolerance and multi-intent support, without making policy promises.
+5. **Voice Input & Voice Output:** Live speech-to-text microphone input (`en-IN` / `hi-IN`), a **Listen / सुनें** button on every bot message, and a header **Voice Replies** toggle.
+6. **Photo Identification:** Sellers can snap/upload a scrap photo (client-resized to max `1024px`) for identification with confirmation before quoting.
+7. **Scrap Value Calculator & Multi-Material Estimation:** Parses tons, kg, grams (with small-quantity minimum pickup guidance), and pieces. Sellers can tap **Add to Estimate / लिस्ट में जोड़ें** on multiple items, view the combined total, and download a `.txt` summary.
+8. **CSV Source Verification Link:** Every estimate card includes a **Verify in CSV sheet** link that opens the full sample sheet in a new tab and highlights the exact source row.
+9. **Automatic Seamless Fallback:** If Gemini is down, timed out (`>9s`), or rate-limited, the backend answers directly from the 70-item CSV and FAQ without breaking the user experience.
+10. **Lead Capture & Marketing Conversion:** Tapping **I'm interested in selling** opens the lead form automatically prefilled with the seller's material(s) and quantity.
 
 ---
 
@@ -83,7 +87,7 @@ Mobile Chat UI (ChatAssistant.tsx)
 * **Output Guardrails ([src/lib/guardrails.ts](src/lib/guardrails.ts) & [src/lib/prices.ts](src/lib/prices.ts)):**
   * **Zero Hallucinated Prices:** Every `₹` / `Rs.` / `INR` amount in the bot's plain-text reply is audited against the matched material's CSV rows, and every Estimate Card is computed deterministically on the server from the CSV.
   * **No Unsupported Promises:** Blocks phrases like *"guaranteed price"* or *"binding quote"*.
-  * **Clean Prose:** Strips internal record IDs (`[R001]`) from chat prose while keeping them in the verification link.
+  * **Clean Prose:** Strips internal record IDs (`[R001]`, `(Record ID R003)`) from chat prose while keeping them in the verification link.
 * **API & Data Security:**
   * **Rate Limiting:** `30 requests/min` per IP on `/api/chat` and `10 requests/min` per IP on `/api/leads` (bounded memory map).
   * **Privacy Consent:** `/api/leads` requires explicit consent (`consent: true`) and validates 10–15 digit phone numbers.
@@ -92,27 +96,51 @@ Mobile Chat UI (ChatAssistant.tsx)
 
 ---
 
-## 5. Setup, Testing & Deployment
+## 5. How to Run Locally
 
-### Local Setup
-1. Install dependencies:
+### Prerequisites
+* **Node.js 20+** (tested on Node `v24.15.0`) and **npm**
+* A **Google Gemini API key** (optional for local CSV/FAQ fallback, required for live AI & photo recognition)
+
+### Step-by-Step Instructions
+1. **Install dependencies:**
    ```bash
    npm install
    ```
-2. Copy `.env.local.example` to `.env.local` (or `.env`) and add your `GEMINI_API_KEY`.
-3. Start the development server:
+2. **Configure environment variables:**
+   Copy `.env.local.example` to `.env.local` (or `.env`):
+   ```bash
+   cp .env.local.example .env.local
+   ```
+   Open `.env.local` and set your key:
+   ```env
+   GEMINI_API_KEY=your_actual_gemini_api_key
+   GEMINI_MODEL=gemini-2.5-flash
+   GOOGLE_SHEETS_WEBHOOK_URL=
+   ```
+3. **Run the development server:**
    ```bash
    npm run dev
    ```
+   Open [http://localhost:3000](http://localhost:3000) in your browser (or open it in mobile device emulation / from your phone on the same Wi-Fi using your computer's local IP).
 
-### Verification Commands
+4. **Run in production mode locally (optional):**
+   ```bash
+   npm run build
+   npm start
+   ```
+
+### Verification & Test Commands
 ```bash
-npm run typecheck   # TypeScript check
-npm run build       # Production build (webpack)
-npm test            # Runs 8 automated end-to-end tests in tests/production.test.mjs
+npm run typecheck   # Runs TypeScript compiler check (tsc --noEmit)
+npm run build       # Builds the Next.js production bundle (webpack)
+npm test            # Runs all 9 automated end-to-end tests in tests/production.test.mjs
 ```
 
-### Vercel + Google Sheets Deployment
+---
+
+## 6. Vercel + Google Sheets Deployment
+
 1. In your Google Sheet, open **Extensions → Apps Script**, add a `doPost(e)` handler that appends `[data.timestamp, data.name, data.phone, data.city, data.material, data.quantity, data.language]` to your sheet, and deploy as a **Web App** (accessible to Anyone).
-2. Deploy to Vercel and set `GEMINI_API_KEY` and `GOOGLE_SHEETS_WEBHOOK_URL` in Environment Variables (no login is required for sellers to use the app).
+2. Deploy the repository to **Vercel** and set `GEMINI_API_KEY` and `GOOGLE_SHEETS_WEBHOOK_URL` in Project Settings → Environment Variables (no login is required for sellers to use the app).
 3. `next.config.ts` includes `outputFileTracingIncludes` so `dataset/recykal_material_prices_clean.csv` is bundled into `/api/**` serverless functions automatically.
