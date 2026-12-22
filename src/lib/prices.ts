@@ -221,6 +221,98 @@ export function buildValidatedEstimateCard(
   };
 }
 
+export interface PhotoIdentifiedMaterial {
+  material: string;
+  possibleGrade: string;
+  visibleCondition: string;
+  confidence: "high" | "medium" | "low";
+  matchedCsvName?: string;
+}
+
+export interface PhotoIdentificationResult {
+  isScrap: boolean;
+  materials: PhotoIdentifiedMaterial[];
+  requiresConfirmation: boolean;
+  clarification: string;
+}
+
+/**
+ * Build a compact price-free material taxonomy from the CSV for photo identification.
+ * Gemini sees only material names and grades — zero prices.
+ */
+export function buildCompactMaterialTaxonomy(rows: MaterialPriceRow[]): string {
+  const byName = new Map<string, Set<string>>();
+  for (const r of rows) {
+    if (!byName.has(r.material_name)) {
+      byName.set(r.material_name, new Set());
+    }
+    byName.get(r.material_name)!.add(r.grade);
+  }
+  const taxonomy = Array.from(byName.entries()).map(([name, grades]) => ({
+    material: name,
+    grades: Array.from(grades),
+  }));
+  return JSON.stringify(taxonomy);
+}
+
+/**
+ * Strict runtime validator for Gemini's photo identification JSON output,
+ * mapping each identified item to the closest CSV material_name.
+ */
+export function validatePhotoIdentification(
+  raw: unknown,
+  rows: MaterialPriceRow[]
+): PhotoIdentificationResult | null {
+  if (!raw || typeof raw !== "object") return null;
+  const obj = raw as Record<string, unknown>;
+  const isScrap = Boolean(obj.isScrap);
+  const requiresConfirmation =
+    typeof obj.requiresConfirmation === "boolean"
+      ? obj.requiresConfirmation
+      : true;
+  const clarification =
+    typeof obj.clarification === "string" ? obj.clarification.trim() : "";
+
+  const materials: PhotoIdentifiedMaterial[] = [];
+  if (Array.isArray(obj.materials)) {
+    for (const item of obj.materials.slice(0, 6)) {
+      if (!item || typeof item !== "object") continue;
+      const m = item as Record<string, unknown>;
+      const material = typeof m.material === "string" ? m.material.trim() : "";
+      if (!material) continue;
+
+      const possibleGrade =
+        typeof m.possibleGrade === "string" ? m.possibleGrade.trim() : "";
+      const visibleCondition =
+        typeof m.visibleCondition === "string" ? m.visibleCondition.trim() : "";
+      const conf =
+        m.confidence === "high" || m.confidence === "medium" || m.confidence === "low"
+          ? m.confidence
+          : "medium";
+
+      const csvMatch = findMatchingRows(
+        `${material} ${possibleGrade}`,
+        rows
+      )[0];
+
+      materials.push({
+        material: csvMatch ? csvMatch.material_name : material,
+        possibleGrade: possibleGrade || csvMatch?.grade || "Grade unconfirmed",
+        visibleCondition: visibleCondition || "Visible in photo",
+        confidence: conf,
+        matchedCsvName: csvMatch?.material_name,
+      });
+    }
+  }
+
+  return {
+    isScrap,
+    materials,
+    requiresConfirmation,
+    clarification,
+  };
+}
+
 /**
  * Compact pipe-delimited serialization (cuts ~60-80% tokens vs full alias dump).
  * When queryText matches specific materials and hasImage is false, includes all grades

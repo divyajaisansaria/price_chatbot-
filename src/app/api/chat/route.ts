@@ -1,5 +1,7 @@
 import { GoogleGenAI, Type } from "@google/genai";
 import { NextRequest, NextResponse } from "next/server";
+
+export const maxDuration = 30;
 import type { QuickReplyOption } from "@/components/ChatSidebar";
 import { LISTING_STEPS_AND_FAQ, matchDeterministicFaq } from "@/lib/faq";
 import {
@@ -9,6 +11,7 @@ import {
   sanitizeUserText,
 } from "@/lib/guardrails";
 import {
+  buildCompactMaterialTaxonomy,
   buildValidatedEstimateCard,
   EstimateCardData,
   findMatchingRows,
@@ -16,6 +19,7 @@ import {
   loadPriceSheet,
   MaterialPriceRow,
   serializeCompactSheetForPrompt,
+  validatePhotoIdentification,
 } from "@/lib/prices";
 import { checkRateLimit } from "@/lib/rateLimit";
 
@@ -209,23 +213,50 @@ function buildFallbackResponse(
       ? { label: "नया आइटम चुनें", mode: "prefill", prefillText: "मेरे पास " }
       : { label: "Select new item", mode: "prefill", prefillText: "I have " };
 
+    // If user hasn't picked a specific grade yet and multiple grades exist, offer top 3 grade pills first
+    const uniqueGrades = Array.from(
+      new Set(
+        matches
+          .filter((m) => m.material_name === primary.material_name)
+          .map((m) => m.grade)
+          .filter((g) => !/unspecified/i.test(g))
+      )
+    ).slice(0, 3);
+
+    const gradeSource = (matchedInLastTurn ? lastUserText : allUserText).toLowerCase();
+    const gradeAlreadySpecified = uniqueGrades.some((g) =>
+      gradeSource.includes(g.toLowerCase())
+    );
+
+    const gradePills: QuickReplyOption[] =
+      uniqueGrades.length > 1 && !gradeAlreadySpecified
+        ? uniqueGrades.map((g) => ({
+            label: `${primary.material_name} (${g})`,
+            mode: "send",
+          }))
+        : [];
+
     return {
       reply: isHindi
         ? `हमारी **सैंपल प्राइस शीट (Sample Data Only)** में ये मिलते-जुलते रेट मिले:\n${lines.join("\n")}${totalLine}${smallQtyNote}`
         : `Here are the matching rates from our **Sample Price Sheet (Sample Data Only)**:\n${lines.join("\n")}${totalLine}${smallQtyNote}`,
-      quickReplies: isHindi
-        ? [
-            ...(isSmallKg || !estimateCard.estimatedTotal ? [qtyOption] : []),
-            ...(isSmallKg ? [newItemOption] : []),
-            { label: "सैंपल शीट देखें", mode: "sheet" },
-            { label: "डिटेल्स भेजें", mode: "lead" },
-          ]
-        : [
-            ...(isSmallKg || !estimateCard.estimatedTotal ? [qtyOption] : []),
-            ...(isSmallKg ? [newItemOption] : []),
-            { label: "View Sample Sheet", mode: "sheet" },
-            { label: "Share Seller Details", mode: "lead" },
-          ],
+      quickReplies:
+        gradePills.length > 0
+          ? [
+              ...gradePills,
+              ...(estimateCard.estimatedTotal ? [] : [qtyOption]),
+            ].slice(0, 4)
+          : isHindi
+            ? [
+                ...(isSmallKg || !estimateCard.estimatedTotal ? [qtyOption] : []),
+                ...(isSmallKg ? [newItemOption] : []),
+                { label: "डिटेल्स भेजें", mode: "lead" },
+              ]
+            : [
+                ...(isSmallKg || !estimateCard.estimatedTotal ? [qtyOption] : []),
+                ...(isSmallKg ? [newItemOption] : []),
+                { label: "Share Seller Details", mode: "lead" },
+              ],
       estimateCard,
       fallback: true,
     };
@@ -375,6 +406,153 @@ export async function POST(req: NextRequest) {
   }
 
   try {
+    const primaryModel = process.env.GEMINI_MODEL?.trim() || "gemini-2.5-flash";
+    const fallbackModels = ["gemini-3.5-flash-lite"];
+    const modelsToTry = [
+      primaryModel,
+      ...fallbackModels.filter((m) => m !== primaryModel),
+    ];
+    const ai = new GoogleGenAI({ apiKey });
+
+    // A, B & C: Dedicated price-free photo identification branch
+    if (lastMsg.imageDataUrl) {
+      const parsedImg = parseDataUrl(lastMsg.imageDataUrl);
+      if (parsedImg) {
+        const taxonomyJson = buildCompactMaterialTaxonomy(rows);
+        const photoInstruction = `You are a scrap material visual identifier for Recykal Saathi.
+${LANGUAGE_INSTRUCTIONS[effectiveLanguage]}
+
+RULES (CRITICAL):
+- Identify ONLY what scrap material(s) are visible in the photo using the MATERIAL TAXONOMY below.
+- Do NOT calculate, mention, or predict any prices.
+- If multiple scrap materials are visible (e.g. cardboard + plastic bottles + metal), list each one in "materials".
+- If the photo does NOT appear to show recyclable scrap, set "isScrap": false and "materials": [].
+- Provide a short, polite "clarification" question in the target language asking the seller to confirm the identified material(s) and condition.
+
+MATERIAL TAXONOMY (NAMES & GRADES ONLY — NO PRICES):
+${taxonomyJson}`;
+
+        const photoContents = [
+          {
+            role: "user" as const,
+            parts: [
+              {
+                text:
+                  lastUserText ||
+                  "Identify all recyclable scrap materials visible in this photo.",
+              },
+              {
+                inlineData: {
+                  mimeType: parsedImg.mimeType,
+                  data: parsedImg.data,
+                },
+              },
+            ],
+          },
+        ];
+
+        let photoResp: Awaited<
+          ReturnType<typeof ai.models.generateContent>
+        > | null = null;
+        let photoErr: unknown = null;
+
+        for (const modelName of modelsToTry) {
+          try {
+            photoResp = await withTimeout(
+              ai.models.generateContent({
+                model: modelName,
+                contents: photoContents,
+                config: {
+                  systemInstruction: photoInstruction,
+                  temperature: 0.2,
+                  responseMimeType: "application/json",
+                  responseSchema: {
+                    type: Type.OBJECT,
+                    properties: {
+                      isScrap: { type: Type.BOOLEAN },
+                      materials: {
+                        type: Type.ARRAY,
+                        items: {
+                          type: Type.OBJECT,
+                          properties: {
+                            material: { type: Type.STRING },
+                            possibleGrade: { type: Type.STRING },
+                            visibleCondition: { type: Type.STRING },
+                            confidence: {
+                              type: Type.STRING,
+                              enum: ["high", "medium", "low"],
+                            },
+                          },
+                          required: [
+                            "material",
+                            "possibleGrade",
+                            "visibleCondition",
+                            "confidence",
+                          ],
+                        },
+                      },
+                      requiresConfirmation: { type: Type.BOOLEAN },
+                      clarification: { type: Type.STRING },
+                    },
+                    required: [
+                      "isScrap",
+                      "materials",
+                      "requiresConfirmation",
+                      "clarification",
+                    ],
+                  },
+                },
+              }),
+              15000
+            );
+            break;
+          } catch (err) {
+            photoErr = err;
+            console.warn(`Photo model ${modelName} failed:`, err);
+          }
+        }
+
+        if (!photoResp) {
+          throw photoErr || new Error("Photo identification failed.");
+        }
+
+        const rawPhoto = photoResp.text?.trim() || "";
+        const parsedPhotoJson = rawPhoto ? JSON.parse(rawPhoto) : null;
+        const validated = validatePhotoIdentification(parsedPhotoJson, rows);
+
+        if (!validated || !validated.isScrap || validated.materials.length === 0) {
+          return NextResponse.json({
+            reply:
+              effectiveLanguage === "hi"
+                ? "फोटो से कोई स्पष्ट रीसाइक्लेबल स्क्रैप पहचान में नहीं आया। कृपया साफ़ फोटो अपलोड करें या स्क्रैप का नाम लिखें।"
+                : "I couldn't clearly identify a recyclable scrap item in this photo. Please upload a clearer photo or type the material name.",
+            quickReplies:
+              effectiveLanguage === "hi"
+                ? [
+                    { label: "स्क्रैप का नाम लिखें", mode: "prefill", prefillText: "मेरे पास " },
+                    { label: "साफ़ फोटो अपलोड करें", mode: "photo" },
+                  ]
+                : [
+                    { label: "Type scrap name", mode: "prefill", prefillText: "I have " },
+                    { label: "Upload clearer photo", mode: "photo" },
+                  ],
+            detectedLanguage: effectiveLanguage,
+          });
+        }
+
+        return NextResponse.json({
+          reply:
+            validated.clarification ||
+            (effectiveLanguage === "hi"
+              ? "मैंने फोटो में नीचे दी गई सामग्री पहचानी है। कृपया सही सामग्री की पुष्टि करें:"
+              : "Here are the materials I identified in your photo. Please confirm the ones you want to sell:"),
+          photoMaterials: validated.materials,
+          quickReplies: [],
+          detectedLanguage: effectiveLanguage,
+        });
+      }
+    }
+
     const hasAnyImage = messages.some((m) => Boolean(m.imageDataUrl));
     const sheetText = serializeCompactSheetForPrompt(
       rows,
@@ -408,7 +586,8 @@ STRICT GROUNDING RULES (CRITICAL):
 
 FOLLOW-UP QUESTIONS BEFORE PRICING:
 - Many materials have multiple grades or conditions (e.g., Cardboard R001–R006; PET bottles R022–R024; Air conditioner R062–R064; UPS R067–R068; Plastic cans R051–R053).
-- If the user has NOT yet specified the grade/condition/size (e.g. they just say "I have cardboard" or "मेरे पास पुरानी बोतलें हैं"), ask 1–2 short, friendly follow-up questions BEFORE giving a specific grade price band, and leave "matchedRecordId" as "".
+- Step 1 (Grade/Condition): If the user has NOT yet specified the grade/condition/size (e.g. they just say "I have Cardboard to sell" or confirm "Cardboard" from a photo), ask them to pick from the top 3 grade categories via "quickReplies" (mode: "send", e.g., ["Clean baled", "Loose", "Wet / damp"]), and leave "matchedRecordId" as "".
+- Step 2 (Quantity): Once the grade is known (or the material only has one grade) and quantity is not yet given, quote the rate for that grade and provide a "prefill" quickReply for quantity (e.g., { label: "Enter quantity (kg)", mode: "prefill", prefillText: "My quantity is " }).
 
 PHOTO IDENTIFICATION:
 - If the user uploads an image, describe what scrap material you see, suggest the closest material(s) from the sample price sheet, and ALWAYS ask the seller to confirm the material and condition/grade (with quickReplies like ["Yes, that's right", "No, different item"]) BEFORE quoting a final narrow price or setting "matchedRecordId". If the item in the photo is not in the 70-item sheet, say so clearly without inventing a price.
@@ -459,18 +638,11 @@ ${LISTING_STEPS_AND_FAQ}`;
       };
     });
 
-    const primaryModel = process.env.GEMINI_MODEL?.trim() || "gemini-2.5-flash";
-    const fallbackModels = ["gemini-3.5-flash-lite"];
-    const modelsToTry = [
-      primaryModel,
-      ...fallbackModels.filter((m) => m !== primaryModel),
-    ];
-
-    const ai = new GoogleGenAI({ apiKey });
     let response: Awaited<ReturnType<typeof ai.models.generateContent>> | null =
       null;
     let lastErr: unknown = null;
 
+    const timeoutMs = hasAnyImage ? 15000 : 10000;
     for (const modelName of modelsToTry) {
       try {
         response = await withTimeout(
@@ -526,7 +698,7 @@ ${LISTING_STEPS_AND_FAQ}`;
               },
             },
           }),
-          9000
+          timeoutMs
         );
         break;
       } catch (err) {

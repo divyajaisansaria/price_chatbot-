@@ -10,7 +10,10 @@ import {
   X,
 } from "lucide-react";
 
-import type { EstimateCardData } from "@/lib/prices";
+import type {
+  EstimateCardData,
+  PhotoIdentifiedMaterial,
+} from "@/lib/prices";
 
 export interface QuickReplyOption {
   label: string;
@@ -31,6 +34,7 @@ export interface ChatSession {
     imageDataUrl?: string;
     quickReplies?: QuickReplyOption[];
     estimateCard?: EstimateCardData;
+    photoMaterials?: PhotoIdentifiedMaterial[];
   }[];
 }
 

@@ -124,29 +124,36 @@ export async function POST(req: NextRequest) {
       googleSheetsSynced = true;
     }
 
-    // Also persist locally in dataset/seller_leads.csv when filesystem is writable
+    // Also persist locally in dataset/seller_leads.csv (or /tmp/seller_leads.csv on read-only serverless FS)
+    const row =
+      [
+        timestamp,
+        escapeCsvField(name),
+        escapeCsvField(phone),
+        escapeCsvField(city),
+        escapeCsvField(material),
+        escapeCsvField(quantity),
+        escapeCsvField(language),
+      ].join(",") + "\n";
+    const header = "timestamp,name,phone,city,material,quantity,language\n";
+
     try {
       const leadsPath = path.join(process.cwd(), "dataset", "seller_leads.csv");
-      const header = "timestamp,name,phone,city,material,quantity,language\n";
       if (!fs.existsSync(leadsPath)) {
         fs.writeFileSync(leadsPath, header, "utf-8");
       }
-
-      const row =
-        [
-          timestamp,
-          escapeCsvField(name),
-          escapeCsvField(phone),
-          escapeCsvField(city),
-          escapeCsvField(material),
-          escapeCsvField(quantity),
-          escapeCsvField(language),
-        ].join(",") + "\n";
-
       fs.appendFileSync(leadsPath, row, "utf-8");
     } catch (fsErr) {
       if (!googleSheetsSynced) {
-        throw fsErr;
+        try {
+          const tmpPath = path.join("/tmp", "seller_leads.csv");
+          if (!fs.existsSync(tmpPath)) {
+            fs.writeFileSync(tmpPath, header, "utf-8");
+          }
+          fs.appendFileSync(tmpPath, row, "utf-8");
+        } catch {
+          throw fsErr;
+        }
       }
     }
 

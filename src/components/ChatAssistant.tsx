@@ -13,7 +13,6 @@ import {
   Loader2,
   Menu,
   Mic,
-  MicOff,
   PencilLine,
   Plus,
   Send,
@@ -23,7 +22,10 @@ import {
   VolumeX,
   X,
 } from "lucide-react";
-import type { EstimateCardData } from "@/lib/prices";
+import type {
+  EstimateCardData,
+  PhotoIdentifiedMaterial,
+} from "@/lib/prices";
 import { ChatSession, ChatSidebar, QuickReplyOption } from "./ChatSidebar";
 import {
   computeCombinedTotal,
@@ -41,6 +43,7 @@ interface ChatMessage {
   imageDataUrl?: string;
   quickReplies?: QuickReplyOption[];
   estimateCard?: EstimateCardData;
+  photoMaterials?: PhotoIdentifiedMaterial[];
 }
 
 interface SpeechRecognitionInstance {
@@ -172,6 +175,92 @@ function createSession(lang: Language): ChatSession {
       },
     ],
   };
+}
+
+function PhotoConfirmationCard({
+  materials,
+  language,
+  disabled,
+  onConfirm,
+}: {
+  materials: PhotoIdentifiedMaterial[];
+  language: Language;
+  disabled: boolean;
+  onConfirm: (selected: PhotoIdentifiedMaterial[]) => void;
+}) {
+  const [checked, setChecked] = useState<boolean[]>(() =>
+    materials.map((m) => m.confidence !== "low")
+  );
+
+  const selectedCount = checked.filter(Boolean).length;
+
+  return (
+    <div className="ml-9 max-w-[83%] overflow-hidden rounded-2xl border border-emerald-200 bg-white shadow-sm">
+      <div className="border-b border-emerald-100 bg-emerald-50/90 px-3.5 py-2.5">
+        <p className="text-xs font-semibold text-emerald-900">
+          {language === "hi"
+            ? "फोटो में पहचानी गई सामग्री"
+            : "Materials identified in your photo"}
+        </p>
+      </div>
+      <div className="divide-y divide-slate-100 px-3.5 py-1">
+        {materials.map((mat, idx) => (
+          <label
+            key={`${mat.material}-${idx}`}
+            className="flex cursor-pointer items-start gap-2.5 py-2.5"
+          >
+            <input
+              type="checkbox"
+              disabled={disabled}
+              checked={checked[idx] ?? false}
+              onChange={(e) => {
+                const next = [...checked];
+                next[idx] = e.target.checked;
+                setChecked(next);
+              }}
+              className="mt-0.5 h-4 w-4 shrink-0 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
+            />
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-slate-900">
+                  {mat.material}
+                </span>
+                <span
+                  className={`rounded-full px-1.5 py-0.5 text-[10px] font-medium ${
+                    mat.confidence === "high"
+                      ? "bg-emerald-100 text-emerald-800"
+                      : mat.confidence === "medium"
+                        ? "bg-amber-100 text-amber-800"
+                        : "bg-slate-100 text-slate-600"
+                  }`}
+                >
+                  {mat.confidence}
+                </span>
+              </div>
+              <p className="text-[11px] text-slate-500">
+                {mat.possibleGrade}
+                {mat.visibleCondition ? ` · ${mat.visibleCondition}` : ""}
+              </p>
+            </div>
+          </label>
+        ))}
+      </div>
+      <div className="border-t border-slate-100 bg-slate-50/70 px-3.5 py-2.5">
+        <button
+          type="button"
+          disabled={disabled || selectedCount === 0}
+          onClick={() =>
+            onConfirm(materials.filter((_, idx) => checked[idx]))
+          }
+          className="min-h-[38px] w-full rounded-xl bg-emerald-600 px-3 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-emerald-700 disabled:opacity-50"
+        >
+          {language === "hi"
+            ? `${selectedCount} सामग्री की पुष्टि करें`
+            : `Confirm ${selectedCount} ${selectedCount === 1 ? "material" : "materials"}`}
+        </button>
+      </div>
+    </div>
+  );
 }
 
 function renderInlineBold(text: string) {
@@ -306,10 +395,13 @@ export function ChatAssistant() {
   }>({ material: "", quantity: "" });
 
   const [listening, setListening] = useState(false);
+  const [recordingSec, setRecordingSec] = useState(0);
   const [speechSupported, setSpeechSupported] = useState(false);
   const [voiceOutputEnabled, setVoiceOutputEnabled] = useState(false);
   const [speakingMsgId, setSpeakingMsgId] = useState<string | null>(null);
   const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
+  const voiceTranscriptRef = useRef("");
+  const voiceActionRef = useRef<"commit" | "cancel">("commit");
   const usedVoiceRef = useRef(false);
 
   const bottomRef = useRef<HTMLDivElement>(null);
@@ -382,6 +474,17 @@ export function ChatAssistant() {
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages.length, loading, activeSessionId]);
+
+  useEffect(() => {
+    if (!listening) {
+      setRecordingSec(0);
+      return;
+    }
+    const interval = setInterval(() => {
+      setRecordingSec((s) => s + 1);
+    }, 1000);
+    return () => clearInterval(interval);
+  }, [listening]);
 
   function updateActiveSession(
     updater: (session: ChatSession) => ChatSession
@@ -565,13 +668,7 @@ export function ChatAssistant() {
     window.speechSynthesis.speak(utterance);
   }
 
-  function toggleVoiceInput() {
-    if (listening && recognitionRef.current) {
-      recognitionRef.current.stop();
-      setListening(false);
-      return;
-    }
-
+  function startVoiceRecording() {
     const win = window as unknown as {
       SpeechRecognition?: new () => SpeechRecognitionInstance;
       webkitSpeechRecognition?: new () => SpeechRecognitionInstance;
@@ -587,44 +684,72 @@ export function ChatAssistant() {
     }
 
     setError("");
+    voiceTranscriptRef.current = "";
+    voiceActionRef.current = "commit";
+
     const rec = new SpeechRec();
     rec.lang = language === "hi" ? "hi-IN" : "en-IN";
     rec.interimResults = true;
-    rec.continuous = false;
+    rec.continuous = true;
     rec.maxAlternatives = 1;
 
-    const baseInput = input.trim();
     rec.onresult = (event) => {
-      let transcript = "";
+      let fullTranscript = "";
       for (let i = 0; i < event.results.length; i++) {
-        transcript += event.results[i]?.[0]?.transcript || "";
+        fullTranscript += event.results[i]?.[0]?.transcript || "";
       }
-      const combined = baseInput
-        ? `${baseInput} ${transcript.trim()}`
-        : transcript.trim();
-      setInput(combined);
-      usedVoiceRef.current = true;
+      voiceTranscriptRef.current = fullTranscript.trim();
     };
+
     rec.onerror = (event) => {
-      setListening(false);
       if (event.error === "not-allowed" || event.error === "service-not-allowed") {
+        voiceActionRef.current = "cancel";
+        setListening(false);
         setError(
           language === "hi"
             ? "माइक्रोफ़ोन की अनुमति नहीं मिली। कृपया ब्राउज़र सेटिंग्स में माइक ऑन करें।"
             : "Microphone permission denied. Please allow microphone access."
         );
       } else if (event.error === "no-speech") {
-        setError(
-          language === "hi"
-            ? "कोई आवाज़ सुनाई नहीं दी। कृपया फिर से बोलें।"
-            : "No speech detected. Please tap the mic and speak again."
-        );
+        // Keep listening in continuous mode unless user cancels
       }
     };
-    rec.onend = () => setListening(false);
+
+    rec.onend = () => {
+      setListening(false);
+      if (voiceActionRef.current === "commit") {
+        const captured = voiceTranscriptRef.current.trim();
+        if (captured) {
+          setInput((prev) => (prev.trim() ? `${prev.trim()} ${captured}` : captured));
+          usedVoiceRef.current = true;
+          setTimeout(() => textInputRef.current?.focus(), 20);
+        } else {
+          setError(
+            language === "hi"
+              ? "कोई आवाज़ सुनाई नहीं दी। कृपया फिर से बोलें।"
+              : "No speech detected. Please tap the mic and speak again."
+          );
+        }
+      }
+      voiceTranscriptRef.current = "";
+    };
+
     recognitionRef.current = rec;
     setListening(true);
     rec.start();
+  }
+
+  function finishVoiceRecording() {
+    voiceActionRef.current = "commit";
+    recognitionRef.current?.stop();
+  }
+
+  function cancelVoiceRecording() {
+    voiceActionRef.current = "cancel";
+    voiceTranscriptRef.current = "";
+    usedVoiceRef.current = false;
+    recognitionRef.current?.stop();
+    setListening(false);
   }
 
   async function sendMessage(overrideText?: string) {
@@ -714,6 +839,9 @@ export function ChatAssistant() {
                         ? data.quickReplies
                         : [],
                       estimateCard: data.estimateCard,
+                      photoMaterials: Array.isArray(data.photoMaterials)
+                        ? data.photoMaterials
+                        : undefined,
                     },
                   ],
                 }
@@ -902,35 +1030,70 @@ export function ChatAssistant() {
                       )}
                       {renderFormattedText(m.text, isUser)}
                       {!isUser && (
-                        <div className="mt-1.5 flex justify-end">
+                        <div className="mt-2 flex items-center justify-end border-t border-slate-100 pt-1.5">
                           <button
                             type="button"
                             onClick={() => speakText(m.id, m.text, language)}
-                            className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] font-medium text-slate-500 transition hover:bg-slate-100 hover:text-emerald-700"
+                            className={`inline-flex h-7 items-center gap-1.5 rounded-full border px-2 transition ${
+                              speakingMsgId === m.id
+                                ? "border-emerald-300 bg-emerald-50 text-emerald-800 shadow-2xs"
+                                : "border-slate-200 bg-slate-50 text-slate-600 hover:border-emerald-300 hover:bg-emerald-50/70 hover:text-emerald-800"
+                            }`}
                             aria-label={
                               speakingMsgId === m.id ? "Stop reading" : "Listen"
+                            }
+                            title={
+                              speakingMsgId === m.id
+                                ? language === "hi"
+                                  ? "रोकें"
+                                  : "Stop"
+                                : language === "hi"
+                                  ? "सुनें"
+                                  : "Listen"
                             }
                           >
                             {speakingMsgId === m.id ? (
                               <>
-                                <Square className="h-2.5 w-2.5 fill-current text-emerald-700" />
-                                <span className="text-emerald-700">
-                                  {language === "hi" ? "रोकें" : "Stop"}
+                                <span className="flex h-3 items-end gap-0.5">
+                                  <span className="h-2 w-0.5 rounded-full bg-emerald-600 animate-pulse" />
+                                  <span className="h-3 w-0.5 rounded-full bg-emerald-600 animate-pulse [animation-delay:120ms]" />
+                                  <span className="h-1.5 w-0.5 rounded-full bg-emerald-600 animate-pulse [animation-delay:240ms]" />
                                 </span>
+                                <Square className="h-2.5 w-2.5 fill-current text-emerald-700" />
                               </>
                             ) : (
-                              <>
-                                <Volume2 className="h-3 w-3" />
-                                <span>
-                                  {language === "hi" ? "सुनें" : "Listen"}
-                                </span>
-                              </>
+                              <Volume2 className="h-3.5 w-3.5 text-emerald-700" />
                             )}
                           </button>
                         </div>
                       )}
                     </div>
                   </div>
+
+                  {/* Multi-Material Photo Confirmation Card */}
+                  {!isUser &&
+                    m.photoMaterials &&
+                    m.photoMaterials.length > 0 && (
+                      <PhotoConfirmationCard
+                        materials={m.photoMaterials}
+                        language={language}
+                        disabled={loading || idx !== messages.length - 1}
+                        onConfirm={(selected) => {
+                          const names = selected
+                            .map((s) => s.material)
+                            .join(", ");
+                          sendMessage(
+                            selected.length === 1
+                              ? language === "hi"
+                                ? `मेरे पास ${names} है।`
+                                : `I have ${names} to sell.`
+                              : language === "hi"
+                                ? `मेरे पास ${names} है। कृपया इनकी स्थिति और मात्रा पूछें।`
+                                : `I have ${names} to sell. Please ask about their condition and quantity.`
+                          );
+                        }}
+                      />
+                    )}
 
                   {/* Marketing Scrap Value Estimate Card */}
                   {!isUser && m.estimateCard && (
@@ -1187,69 +1350,101 @@ export function ChatAssistant() {
 
         {/* Sticky Thumb-Friendly Input Bar */}
         <footer className="shrink-0 border-t border-slate-200/90 bg-white px-3 py-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))]">
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              sendMessage();
-            }}
-            className="flex items-center gap-1.5"
-          >
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="image/*"
-              onChange={handleFileSelect}
-              className="hidden"
-            />
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-slate-200 bg-slate-50 text-slate-600 transition hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-700"
-              aria-label="Upload scrap photo"
-              title="Upload scrap photo"
-            >
-              <Camera className="h-4.5 w-4.5" />
-            </button>
-
-            {speechSupported && (
+          {listening ? (
+            <div className="flex items-center justify-between gap-2.5 rounded-2xl border border-emerald-300 bg-gradient-to-r from-emerald-50 via-white to-emerald-50 px-2.5 py-1.5 shadow-2xs">
               <button
                 type="button"
-                onClick={toggleVoiceInput}
-                className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border transition ${
-                  listening
-                    ? "border-red-300 bg-red-50 text-red-600 animate-pulse"
-                    : "border-slate-200 bg-slate-50 text-slate-600 hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-700"
-                }`}
-                aria-label="Voice input"
-                title={listening ? "Stop listening" : "Speak your query"}
+                onClick={cancelVoiceRecording}
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-red-200 bg-white text-red-600 shadow-2xs transition active:scale-95 hover:bg-red-50"
+                aria-label="Discard voice recording"
+                title="Discard audio"
               >
-                {listening ? (
-                  <MicOff className="h-4.5 w-4.5" />
-                ) : (
-                  <Mic className="h-4.5 w-4.5" />
-                )}
+                <X className="h-4 w-4" />
               </button>
-            )}
 
-            <input
-              ref={textInputRef}
-              type="text"
-              maxLength={500}
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              placeholder={copy.placeholder}
-              className="h-10 min-w-0 flex-1 rounded-2xl border border-slate-200 bg-slate-50 px-3.5 text-sm text-slate-900 outline-none transition focus:border-emerald-500 focus:bg-white focus:ring-2 focus:ring-emerald-500/15"
-            />
+              <div className="flex min-w-0 flex-1 items-center justify-center gap-2.5">
+                <span className="flex h-4 items-center gap-0.5">
+                  <span className="h-2 w-1 rounded-full bg-emerald-500 animate-pulse" />
+                  <span className="h-4 w-1 rounded-full bg-emerald-600 animate-pulse [animation-delay:120ms]" />
+                  <span className="h-3 w-1 rounded-full bg-emerald-500 animate-pulse [animation-delay:240ms]" />
+                  <span className="h-3.5 w-1 rounded-full bg-emerald-600 animate-pulse [animation-delay:360ms]" />
+                </span>
+                <span className="truncate text-xs font-semibold text-emerald-900">
+                  {language === "hi" ? "सुन रहे हैं..." : "Listening..."}
+                </span>
+                <span className="rounded-full bg-emerald-100 px-2 py-0.5 font-mono text-[11px] font-bold text-emerald-800">
+                  {Math.floor(recordingSec / 60)}:
+                  {String(recordingSec % 60).padStart(2, "0")}
+                </span>
+              </div>
 
-            <button
-              type="submit"
-              disabled={loading || (!input.trim() && !pendingImage)}
-              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-emerald-600 to-teal-600 text-white shadow-sm transition hover:from-emerald-700 hover:to-teal-700 disabled:opacity-40"
-              aria-label="Send message"
+              <button
+                type="button"
+                onClick={finishVoiceRecording}
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-white shadow-sm transition active:scale-95 hover:bg-emerald-700"
+                aria-label="Finish voice recording"
+                title="Finish & insert text"
+              >
+                <Check className="h-4 w-4" />
+              </button>
+            </div>
+          ) : (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                sendMessage();
+              }}
+              className="flex items-center gap-1.5"
             >
-              <Send className="h-4 w-4" />
-            </button>
-          </form>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/*"
+                onChange={handleFileSelect}
+                className="hidden"
+              />
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-slate-200 bg-slate-50 text-slate-600 transition hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-700"
+                aria-label="Upload scrap photo"
+                title="Upload scrap photo"
+              >
+                <Camera className="h-4.5 w-4.5" />
+              </button>
+
+              {speechSupported && (
+                <button
+                  type="button"
+                  onClick={startVoiceRecording}
+                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-slate-200 bg-slate-50 text-slate-600 transition hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-700"
+                  aria-label="Voice input"
+                  title="Speak your query"
+                >
+                  <Mic className="h-4.5 w-4.5" />
+                </button>
+              )}
+
+              <input
+                ref={textInputRef}
+                type="text"
+                maxLength={500}
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                placeholder={copy.placeholder}
+                className="h-10 min-w-0 flex-1 rounded-2xl border border-slate-200 bg-slate-50 px-3.5 text-sm text-slate-900 outline-none transition focus:border-emerald-500 focus:bg-white focus:ring-2 focus:ring-emerald-500/15"
+              />
+
+              <button
+                type="submit"
+                disabled={loading || (!input.trim() && !pendingImage)}
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-emerald-600 to-teal-600 text-white shadow-sm transition hover:from-emerald-700 hover:to-teal-700 disabled:opacity-40"
+                aria-label="Send message"
+              >
+                <Send className="h-4 w-4" />
+              </button>
+            </form>
+          )}
         </footer>
 
         <ChatSidebar
