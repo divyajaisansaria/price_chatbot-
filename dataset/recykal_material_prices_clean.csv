@@ -1,0 +1,71 @@
+﻿"record_id","material_name","aliases","grade","condition","unit","min_price_inr","max_price_inr"
+"R001","Cardboard","OCC; carton; corrugated boxes; गत्ता; कार्टन; डिब्बे; gatta; dabbe","clean baled","Dry, clean, tightly baled","kg",14,18
+"R002","Cardboard","OCC; carton; corrugated boxes; गत्ता; कार्टन; gatta","standard baled","Dry, baled, some tape/labels","kg",12,15
+"R003","Cardboard","OCC; carton; corrugated boxes; गत्ता; कार्टन; gatta","loose","Dry and unbaled","kg",10,14
+"R004","Cardboard","OCC; carton; corrugated boxes; गीला गत्ता; geela gatta; bheega carton","wet","Rain-soaked or damp","kg",4,8
+"R005","Cardboard","OCC; carton; corrugated boxes; गंदा गत्ता; ganda gatta","contaminated","Food, wax or plastic contamination","kg",6,10
+"R006","Cardboard","carton; corrugated boxes; गत्ता; डिब्बा; gatta; dibba","unspecified pickup","Grade not published","kg",4,12
+"R007","Newspaper","ONP; old newspaper; अखबार; रद्दी; akhbar; raddi","unspecified","Ask if dry and separate","kg",10,12
+"R008","Books","old books; book scrap; पुरानी किताबें; purani kitabe; books","unspecified","Ask whether dry","kg",7,10
+"R009","White paper","white office paper; A4; सफेद कागज; safed kagaz; A4 paper","white","Ask if sorted","kg",10,10
+"R010","Record paper","office records; file paper; फाइल का कागज; रिकॉर्ड पेपर; file ka kagaz; record paper","record paper","Ask if dry, no binders","kg",10,12
+"R011","Magazines","glossy paper; magazines; पत्रिका; मैगजीन; patrika; magazine","glossy","Ask if dry","kg",7,10
+"R012","Grey board","greyboard; chipboard; ग्रे बोर्ड; मोटा बोर्ड; grey board; mota board","grey board","Ask if separate from OCC","kg",2,4
+"R013","Paper cores","cardboard tubes; core pipe; गत्ते की नली; gatte ki nali; paper core","core tube","Ask if dry","kg",5,8
+"R014","Mixed plastic","mixed plastic scrap; मिला हुआ प्लास्टिक; mixed plastic; mila plastic","mixed","Unsorted resin types","kg",7,18
+"R015","Soft plastic","flexible plastic; film; नरम प्लास्टिक; पन्नी; naram plastic; panni","resin unspecified","Flexible items","kg",10,15
+"R016","Hard plastic","rigid plastic; plastic items; कड़ा प्लास्टिक; sakht plastic; hard plastic","resin unspecified","Rigid items","kg",2,5
+"R017","LDPE","LDPE; LD polythene; PE-LD; एलडीपीई; पॉलिथीन बैग; polythene bag; panni","polythene bags","LD bag grade","kg",10,10
+"R018","LDPE","LDPE; low-density polyethylene; एलडीपीई बैग; LDPE bag; plastic thaili","bag editorial reference","Grade/cleanliness otherwise unspecified","kg",18,30
+"R019","PP","polypropylene; raffia; woven sacks; पीपी; बुने बोरे; PP; bune bore; woven sack","PP bags","PP bag grade","kg",10,20
+"R020","PP","polypropylene; PP plastic; पीपी प्लास्टिक","general PP","Grade unspecified","kg",6,6
+"R021","PVC","PVC; vinyl pipe; पीवीसी पाइप; PVC pipe; plastic pipe","pipe","Ask if clean pipe offcuts","kg",4,10
+"R022","PET bottles","PET; water bottles; beverage bottles; पानी की बोतल; पीईटी; pani ki bottle; PET bottle","unspecified colour","Ask if sorted and empty","kg",15,22
+"R023","PET bottles","PET; clear beverage bottles; पारदर्शी पीईटी बोतल; clear PET; saaf bottle","transparent","Colour sorted; cleanliness not specified","kg",22,35
+"R024","PET bottles","PET; mixed-colour bottles; रंगीन पीईटी बोतल; rangeen bottle; mixed PET","mixed colour","Mixed colour PET bottles","kg",15,25
+"R025","HDPE","HDPE; PE-HD; detergent containers; एचडीपीई; डिटर्जेंट बोतल; detergent bottle","containers","Shampoo/detergent bottles, resin confirmed","kg",40,55
+"R026","HDPE","HDPE rigid scrap; caps; containers; एचडीपीई कड़ा प्लास्टिक; HDPE hard plastic; dhakkan","hard plastic","Confirmed HDPE caps, cans, containers","kg",35,50
+"R027","Iron","iron scrap; ferrous scrap; लोहा; loha; iron","general iron","Ask if iron only","kg",22,28
+"R028","Tin scrap","tin; tin scrap; टीन; teen","dealer tin category","Composition not published","kg",15,25
+"R029","Aluminium","aluminum; aluminium scrap; अल्युमिनियम; aluminium","general","Ask for form","kg",160,180
+"R030","Aluminium","cast aluminium; casting scrap; ढलाई का अल्युमिनियम; casting aluminium; dhalai","cast","Casting scrap","kg",80,120
+"R031","Aluminium","UBC; aluminium beverage cans; अल्युमिनियम के कैन; aluminium can; cold drink can","beverage cans","Empty beverage cans","kg",90,90
+"R032","Aluminium","aluminium wire; अल्युमिनियम तार; aluminium taar","wire","Insulation/purity not specified","kg",20,20
+"R033","Steel","steel scrap; steel; स्टील; ispaat","dealer steel category","Alloy grade not specified","kg",40,50
+"R034","Steel","stainless steel; SS; स्टेनलेस स्टील","stainless","Alloy grade not specified","kg",52,52
+"R035","Brass","brass scrap; fittings; पीतल; pital; peetal","general","Purity not specified","kg",300,500
+"R036","Copper","copper scrap; copper metal; तांबा; tamba; taamba","general","Purity not specified","kg",500,900
+"R037","Copper","copper wire; copper cable; तांबे का तार; tambe ka taar","wire","Insulation and copper recovery unknown","kg",60,250
+"R038","MS drums","mild steel drums; steel barrel; लोहे का ड्रम; lohe ka drum; MS drum","200 litre","Empty 200L drums; check residues","kg",20,20
+"R039","MS drums","mild steel drums; steel barrel; लोहे का ड्रम; lohe ka drum; MS drum","50 litre","Empty 50L drums; check residues","kg",20,20
+"R040","Mixed e-waste","mixed electronics; e-scrap; ई-कचरा; इलेक्ट्रॉनिक कचरा; e kachra; electronic scrap","mixed","Unsorted electronics","kg",10,20
+"R041","Battery scrap","inverter battery; lead acid; इन्वर्टर बैटरी; लेड एसिड; lead acid battery","lead-acid","Intact lead-acid battery","kg",80,110
+"R042","Battery scrap","inverter battery; इन्वर्टर बैटरी","inverter per piece","Capacity not specified","piece",1000,1000
+"R043","Laptop","notebook computer; laptop scrap; पुराना लैपटॉप; purana laptop","whole laptop","Working condition not specified","piece",200,700
+"R044","Television","LCD; LED television; flat screen; एलईडी टीवी; एलसीडी टीवी; LED TV; LCD TV","LCD/LED","Whole flat screen","piece",100,100
+"R045","Television","CRT television; tube TV; पुराना सीआरटी टीवी; CRT TV; dabba TV","CRT","Whole tube television","piece",100,150
+"R046","Tyres","used tyres; rubber tyres; पुराना टायर; purana tyre; tire","general tyre","Ask if tyre only","kg",2,13
+"R047","Glass","glass scrap; cullet; कांच; शीशा; kaanch; sheesha","general glass","Grade unspecified","kg",2,2
+"R048","Notebooks","copy; exercise book; पुरानी कॉपी; कॉपी; purani copy; notebook","used notebook","Dry, separated from other paper","kg",10,10
+"R049","Plastic jars","plastic jar; प्लास्टिक जार; plastic jar; dibba","5 litre","Empty jar; resin unspecified","kg",7,10
+"R050","Plastic jars","plastic jar; प्लास्टिक जार; plastic jar; dibba","15 litre","Empty jar; resin unspecified","kg",10,10
+"R051","Plastic cans","plastic jerrycan; can; प्लास्टिक कैन; plastic can; jerry can","20 litre","Empty can; resin unspecified","kg",10,10
+"R052","Plastic cans","plastic jerrycan; can; प्लास्टिक कैन; plastic can; jerry can","25 litre","Empty can; resin unspecified","kg",10,15
+"R053","Plastic cans","plastic jerrycan; can; प्लास्टिक कैन; plastic can; jerry can","50 litre","Empty can; resin unspecified","kg",14,14
+"R054","Plastic drums","plastic barrel; drum; प्लास्टिक ड्रम; plastic drum; plastic ka drum","200 litre","Empty drum; resin unspecified","kg",10,10
+"R055","Plastic water tanks","water storage tank; Sintex; पानी की टंकी; pani ki tanki; plastic tank","water tank","Empty plastic tank; resin unspecified","kg",15,15
+"R056","HM polythene bags","HM bags; HM polythene; एचएम पॉलीथीन; HM polythene; HM panni","HM bag","Confirmed HM polythene bags","kg",10,10
+"R057","Clothing scrap","old clothes; textile waste; पुराने कपड़े; purane kapde; kapda scrap","used clothes","Grade and fabric unspecified","kg",6,6
+"R058","Battery scrap","alkaline cell; dry cell; AA battery; सूखी सेल; alkaline battery; dry cell","alkaline cells","Intact alkaline cells; no leakage","kg",2,2
+"R059","Desktop CPU","CPU tower; desktop cabinet; कंप्यूटर सीपीयू; purana CPU; computer cabinet","CPU unit","Whole desktop CPU unit; working state unspecified","piece",250,250
+"R060","Computer monitor","CRT monitor; tube monitor; सीआरटी मॉनिटर; purana monitor; CRT monitor","CRT","Whole CRT computer monitor","piece",100,100
+"R061","Computer monitor","LCD monitor; LED monitor; एलसीडी मॉनिटर; flat screen monitor; LCD monitor","LCD/LED","Whole flat-screen computer monitor","piece",100,100
+"R062","Air conditioner","AC; air conditioning unit; एसी; purana AC; air conditioner","1 ton","Complete unit; type unspecified","piece",3000,3000
+"R063","Air conditioner","AC; air conditioning unit; एसी; purana AC; air conditioner","1.5 ton","Complete unit; type unspecified","piece",3200,4000
+"R064","Air conditioner","AC; air conditioning unit; एसी; purana AC; air conditioner","2 ton","Complete unit; type unspecified","piece",3500,5000
+"R065","Refrigerator","fridge; fridge scrap; फ्रिज; purana fridge","single door","Complete single door unit","piece",500,700
+"R066","Refrigerator","fridge; fridge scrap; फ्रिज; purana fridge","double door","Complete double door unit","piece",800,1200
+"R067","UPS","uninterruptible power supply; UPS scrap; यूपीएस; purana UPS","with battery","Complete UPS with battery","piece",250,300
+"R068","UPS","uninterruptible power supply; UPS scrap; यूपीएस; purana UPS","without battery","UPS unit without battery","piece",150,150
+"R069","Washing machine","washer; washing machine; वाशिंग मशीन; purani washing machine","unspecified type","Complete unit; condition not specified","piece",500,600
+"R070","Mobile phone","smartphone; mobile; मोबाइल फोन; smartphone; purana phone","smartphone","Complete device; condition not specified","piece",50,50
